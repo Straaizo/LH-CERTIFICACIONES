@@ -9,6 +9,7 @@ import {
   ChevronDown,
   CircleAlert,
   Clock,
+  Download,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -20,7 +21,7 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react'
-import { abrirUrlFirmada, api, subirArchivo } from '../api'
+import { api, subirArchivo } from '../api'
 import {
   BloquePlazo,
   ETIQUETA_PLAN,
@@ -31,7 +32,7 @@ import {
   TONO_PLAN,
   estadoPlan,
 } from '../componentes/nc'
-import { Boton, Insignia, MensajeError, TextoConEnlaces, claseEntrada, useAviso } from '../componentes/ui'
+import { Boton, Insignia, MensajeError, Modal, TextoConEnlaces, claseEntrada, useAviso } from '../componentes/ui'
 import { useSesionActiva } from '../contexto/Sesion'
 import { ETIQUETA_ESTADO_NC, fecha, fechaYHora } from '../formato'
 import { useAccion, useDatos } from '../hooks'
@@ -843,6 +844,8 @@ function Evidencias({ ncId, evidencias, editable, onAgregada }: {
   const subida = useAccion()
   const apertura = useAccion()
   const [abriendo, setAbriendo] = useState<string | null>(null)
+  const [visor, setVisor] = useState<{ nombre: string; url: string; urlVer: string } | null>(null)
+  const [sinVista, setSinVista] = useState(false)
   const [subiendo, setSubiendo] = useState<string | null>(null)
   const [arrastrando, setArrastrando] = useState(false)
   const refArchivo = useRef<HTMLInputElement>(null)
@@ -891,7 +894,25 @@ function Evidencias({ ncId, evidencias, editable, onAgregada }: {
                 className="min-h-11 shrink-0 lg:min-h-0"
                 onClick={() => {
                   setAbriendo(a.id)
-                  void apertura.ejecutar(() => abrirUrlFirmada(`/no-conformidades/acciones/${a.id}/evidencia`))
+                  const nombre = a.nombre_archivo ?? 'Evidencia'
+                  const esImagen = EXT_IMAGEN.test(nombre)
+                  // iOS solo deja abrir una pestaña en el mismo toque: se abre antes de pedir la URL
+                  const pestana = esImagen ? null : window.open('', '_blank')
+                  void apertura.ejecutar(async () => {
+                    try {
+                      const { url, url_ver } = await api.get<{ url: string; url_ver?: string }>(
+                        `/no-conformidades/acciones/${a.id}/evidencia`)
+                      const urlVer = url_ver ?? url
+                      if (esImagen) {
+                        setSinVista(false)
+                        setVisor({ nombre, url, urlVer })
+                      } else if (pestana) pestana.location.href = urlVer
+                      else window.location.href = urlVer
+                    } catch (error) {
+                      pestana?.close()
+                      throw error
+                    }
+                  })
                 }}
               >
                 Ver
@@ -900,6 +921,34 @@ function Evidencias({ ncId, evidencias, editable, onAgregada }: {
           ))}
         </ul>
       )}
+
+      <Modal abierto={!!visor} titulo={visor?.nombre ?? ''} onCerrar={() => setVisor(null)} ancho="max-w-4xl">
+        {visor && (
+          <div className="space-y-3">
+            {sinVista ? (
+              <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-600">
+                Este navegador no puede mostrar este tipo de imagen. Descárgala para verla.
+              </p>
+            ) : (
+              <img
+                src={visor.urlVer}
+                alt={visor.nombre}
+                onError={() => setSinVista(true)}
+                className="mx-auto max-h-[70vh] w-auto rounded-lg bg-slate-50 object-contain"
+              />
+            )}
+            <div className="flex justify-end">
+              <a
+                href={visor.url}
+                download={visor.nombre}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 lg:min-h-0 lg:py-2"
+              >
+                <Download className="h-4 w-4" aria-hidden /> Descargar
+              </a>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {editable ? (
         <div
